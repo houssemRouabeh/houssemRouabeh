@@ -1,0 +1,84 @@
+name: Generate GitHub Metrics
+
+# Pourquoi ce workflow ?
+# Les cartes publiques (github-readme-stats.vercel.app) sont limitées par le
+# rate-limit et ne voient QUE les dépôts publics. Ici on génère les SVG nous-mêmes
+# avec un token personnel : les contributions privées et celles faites dans les
+# organisations (ex. chiacharged) sont alors comptées.
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # chaque nuit
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - ".github/workflows/metrics.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # 1) Carte générale : en-tête, activité, communauté, dépôts + calendrier
+      - name: General metrics
+        uses: lowlighter/metrics@v3.34
+        with:
+          # PAT classic, scopes : repo, read:org, read:user
+          token: ${{ secrets.METRICS_TOKEN }}
+          filename: metrics.general.svg
+          # On n'écrit pas dans main : les fichiers sont publiés plus bas
+          # sur une branche dédiée "metrics".
+          output_action: none
+          config_timezone: Africa/Tunis
+          base: header, activity, community, repositories
+          repositories_affiliations: owner, collaborator, organization_member
+          plugin_isocalendar: yes
+          plugin_isocalendar_duration: full-year
+
+      # 2) Langages les plus utilisés (dépôts privés et d'organisation inclus)
+      - name: Languages metrics
+        uses: lowlighter/metrics@v3.34
+        with:
+          token: ${{ secrets.METRICS_TOKEN }}
+          filename: metrics.languages.svg
+          output_action: none
+          base: ""
+          repositories_affiliations: owner, collaborator, organization_member
+          plugin_languages: yes
+          plugin_languages_ignored: html, css, scss, shell, dockerfile
+          plugin_languages_limit: 8
+          plugin_languages_details: percentage
+
+      # 3) Contributions notables dans les organisations (ex. chiacharged)
+      - name: Notable contributions
+        uses: lowlighter/metrics@v3.34
+        with:
+          token: ${{ secrets.METRICS_TOKEN }}
+          filename: metrics.notable.svg
+          output_action: none
+          base: ""
+          plugin_notable: yes
+          plugin_notable_from: organization
+          plugin_notable_repositories: yes
+
+      - name: Collect renders
+        run: |
+          mkdir -p dist
+          cp /metrics_renders/*.svg dist/
+
+      # Même méthode que snake.yml, mais sur une branche séparée :
+      # ghaction-github-pages remplace tout le contenu de la branche cible,
+      # partager "output" effacerait snake.svg.
+      - name: Push metrics to the metrics branch
+        uses: crazy-max/ghaction-github-pages@v4
+        with:
+          target_branch: metrics
+          build_dir: dist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
